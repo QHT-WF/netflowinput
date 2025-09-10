@@ -15,7 +15,6 @@
     <artifactId>netflow-input</artifactId>
     <version>1.0.0</version>
     <name>netflow-input</name>
-    <description>Netflow Data Analysis System</description>
 
     <properties>
         <java.version>8</java.version>
