@@ -5,8 +5,6 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 /**
  * Netflow数据分析系统主应用类
- * 
- * @author Netflow Team
  */
 @SpringBootApplication
 public class NetflowApplication {

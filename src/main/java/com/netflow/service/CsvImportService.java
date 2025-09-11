@@ -1,16 +1,17 @@
 package com.netflow.service;
 
-import com.netflow.entity.NetflowData;
-import com.netflow.dto.ImportResult;
 import com.netflow.dao.NetflowDao;
+import com.netflow.dto.ImportResult;
+import com.netflow.entity.NetflowData;
+import com.netflow.service.DataCorrectionService;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import javax.annotation.Resource;
 import java.io.FileReader;
 import java.io.IOException;
 import java.time.LocalDateTime;
@@ -18,292 +19,235 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
 
 /**
- * CSV数据导入服务
- * 
- * @author Netflow Team
+ * CSV导入服务
+ * 原始字段名直接导入
  */
 @Slf4j
 @Service
 public class CsvImportService {
     
-    @Autowired
+    @Resource
     private NetflowDao netflowDao;
     
-    @Autowired
+    @Resource
     private DataCorrectionService dataCorrectionService;
     
     @Value("${app.csv.batch-size:1000}")
     private int batchSize;
     
-    // 常用的时间格式
-    private static final DateTimeFormatter[] DATE_FORMATTERS = {
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"),
-            DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss"),
-            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"),
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS"),
-            DateTimeFormatter.ofPattern("MM/dd/yyyy HH:mm:ss"),
-            DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss")
-    };
-    
-    // IP地址正则表达式
-    private static final Pattern IP_PATTERN = Pattern.compile(
-            "^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$"
-    );
-    
     /**
      * 导入CSV文件
      */
     public ImportResult importCsvFile(String filePath) {
-        long startTime = System.currentTimeMillis();
+        log.info("开始导入CSV文件: {}", filePath);
         
-        ImportResult.ImportResultBuilder resultBuilder = ImportResult.builder()
-                .success(false)
-                .totalRecords(0)
-                .successRecords(0)
-                .failedRecords(0)
-                .correctedRecords(0);
+        LocalDateTime startTime = LocalDateTime.now();
+        long totalProcessed = 0;
+        long totalInserted = 0;
+        long totalErrors = 0;
         
-        try {
-            log.info("开始导入CSV文件: {}", filePath);
+        try (FileReader reader = new FileReader(filePath);
+             CSVParser parser = CSVFormat.DEFAULT.withFirstRecordAsHeader().parse(reader)) {
+            // 批量插入数据
+            List<NetflowData> batch = new ArrayList<>();
             
-            List<NetflowData> dataList = new ArrayList<>();
-            long totalRecords = 0;
-            long successRecords = 0;
-            long failedRecords = 0;
-            long correctedRecords = 0;
+            log.info("检测到CSV头部字段: {}", parser.getHeaderNames());
             
-            try (FileReader reader = new FileReader(filePath);
-                 CSVParser csvParser = CSVFormat.DEFAULT
-                         .withFirstRecordAsHeader()
-                         .withIgnoreHeaderCase()
-                         .withTrim()
-                         .parse(reader)) {
-                
-                for (CSVRecord csvRecord : csvParser) {
-                    totalRecords++;
-                    
-                    try {
-                        NetflowData data = parseCSVRecord(csvRecord);
-                        if (data != null) {
-                            // 数据纠正
-                            NetflowData correctedData = dataCorrectionService.correctData(data);
-                            if (correctedData.getIsCorrected() == 1) {
-                                correctedRecords++;
-                            }
-                            
-                            dataList.add(correctedData);
-                            successRecords++;
-                            
-                            // 批量插入
-                            if (dataList.size() >= batchSize) {
-                                netflowDao.batchInsert(dataList);
-                                log.debug("批量插入 {} 条记录", dataList.size());
-                                dataList.clear();
-                            }
-                        } else {
-                            failedRecords++;
-                        }
-                    } catch (Exception e) {
-                        failedRecords++;
-                        log.warn("解析第 {} 行数据失败: {}", totalRecords, e.getMessage());
-                    }
-                }
-                
-                // 插入剩余数据
-                if (!dataList.isEmpty()) {
-                    netflowDao.batchInsert(dataList);
-                    log.debug("插入剩余 {} 条记录", dataList.size());
-                }
-                
-                long processingTime = System.currentTimeMillis() - startTime;
-                
-                log.info("CSV文件导入完成。总记录数: {}, 成功: {}, 失败: {}, 纠正: {}, 耗时: {}ms",
-                        totalRecords, successRecords, failedRecords, correctedRecords, processingTime);
-                
-                return resultBuilder
-                        .success(true)
-                        .totalRecords(totalRecords)
-                        .successRecords(successRecords)
-                        .failedRecords(failedRecords)
-                        .correctedRecords(correctedRecords)
-                        .processingTimeMs(processingTime)
-                        .build();
+            for (CSVRecord record : parser) {
+                try {
+                    // 解析数据
+                    NetflowData data = parseRecord(record);
+                    if (data != null) {
+                        batch.add(data);
                         
+                        if (batch.size() >= batchSize) {
+                            // 批量数据纠正
+                            dataCorrectionService.correctDataBatch(batch);
+                            // 纠正后插入数据
+                            int inserted = netflowDao.batchInsert(batch);
+                            totalInserted += inserted;
+                            batch.clear();
+                            log.info("已处理 {} 条记录，成功插入 {} 条", totalProcessed + batchSize, totalInserted);
+                        }
+                    }
+                } catch (Exception e) {
+                    log.error("解析第 {} 行数据时发生错误: {}", record.getRecordNumber(), e.getMessage());
+                    totalErrors++;
+                }
+                totalProcessed++;
             }
+            
+            // 处理最后一批数据
+            if (!batch.isEmpty()) {
+                // 批量数据纠正
+                dataCorrectionService.correctDataBatch(batch);
+                
+                int inserted = netflowDao.batchInsert(batch);
+                totalInserted += inserted;
+            }
+            
+            String message = String.format("导入完成：总计 %d 条，成功 %d 条，错误 %d 条", 
+                                          totalProcessed, totalInserted, totalErrors);
+            
+            log.info("CSV文件导入完成: {}", message);
+            
+            return ImportResult.builder()
+                    .fileName(filePath)
+                    .startTime(startTime)
+                    .endTime(LocalDateTime.now())
+                    .totalRecords(totalProcessed)
+                    .successRecords(totalInserted)
+                    .errorRecords(totalErrors)
+                    .success(true)
+                    .message(message)
+                    .build();
+            
         } catch (IOException e) {
             String errorMsg = "读取CSV文件失败: " + e.getMessage();
             log.error(errorMsg, e);
-            return resultBuilder
-                    .errorMessage(errorMsg)
-                    .processingTimeMs(System.currentTimeMillis() - startTime)
+            return ImportResult.builder()
+                    .fileName(filePath)
+                    .startTime(startTime)
+                    .endTime(LocalDateTime.now())
+                    .success(false)
+                    .message(errorMsg)
                     .build();
         } catch (Exception e) {
             String errorMsg = "导入过程发生异常: " + e.getMessage();
             log.error(errorMsg, e);
-            return resultBuilder
-                    .errorMessage(errorMsg)
-                    .processingTimeMs(System.currentTimeMillis() - startTime)
-                    .build();
-        }
-    }
-    
-    /**
-     * 解析CSV记录
-     */
-    private NetflowData parseCSVRecord(CSVRecord record) {
-        try {
-            // 获取基本五元组数据
-            String sourceIp = getStringValue(record, "source_ip", "src_ip", "sourceip");
-            String destIp = getStringValue(record, "dest_ip", "dst_ip", "destip", "destination_ip");
-            String sourcePortStr = getStringValue(record, "source_port", "src_port", "sourceport");
-            String destPortStr = getStringValue(record, "dest_port", "dst_port", "destport", "destination_port");
-            String startTimeStr = getStringValue(record, "start_time", "starttime", "time", "timestamp");
-            
-            // 验证必需字段
-            if (sourceIp == null || destIp == null || sourcePortStr == null || 
-                destPortStr == null || startTimeStr == null) {
-                log.warn("记录缺少必需字段: {}", record);
-                return null;
-            }
-            
-            // 验证IP格式
-            if (!isValidIp(sourceIp) || !isValidIp(destIp)) {
-                log.warn("IP地址格式不正确: sourceIp={}, destIp={}", sourceIp, destIp);
-                return null;
-            }
-            
-            // 解析端口
-            Integer sourcePort = parsePort(sourcePortStr);
-            Integer destPort = parsePort(destPortStr);
-            if (sourcePort == null || destPort == null) {
-                log.warn("端口格式不正确: sourcePort={}, destPort={}", sourcePortStr, destPortStr);
-                return null;
-            }
-            
-            // 解析时间
-            LocalDateTime startTime = parseDateTime(startTimeStr);
-            if (startTime == null) {
-                log.warn("时间格式不正确: {}", startTimeStr);
-                return null;
-            }
-            
-            // 获取可选字段
-            String protocol = getStringValue(record, "protocol", "proto");
-            if (protocol == null) {
-                protocol = "TCP"; // 默认协议
-            }
-            
-            Long bytesSent = parseLong(getStringValue(record, "bytes", "bytes_sent", "size"), 0L);
-            Integer packetsSent = parseInt(getStringValue(record, "packets", "packets_sent", "count"), 0);
-            Integer duration = parseInt(getStringValue(record, "duration", "time_duration"), 0);
-            
-            return NetflowData.builder()
-                    .sourceIp(sourceIp)
-                    .destIp(destIp)
-                    .sourcePort(sourcePort)
-                    .destPort(destPort)
+            return ImportResult.builder()
+                    .fileName(filePath)
                     .startTime(startTime)
-                    .protocol(protocol.toUpperCase())
-                    .bytesSent(bytesSent)
-                    .packetsSent(packetsSent)
-                    .duration(duration)
-                    .isCorrected(0)
-                    .originalSourceIp("")
-                    .originalDestIp("")
-                    .originalSourcePort(0)
-                    .originalDestPort(0)
-                    .createdAt(LocalDateTime.now())
+                    .endTime(LocalDateTime.now())
+                    .success(false)
+                    .message(errorMsg)
                     .build();
-                    
+        }
+    }
+    
+    /**
+     * 解析CSV记录为NetflowData对象
+     */
+    private NetflowData parseRecord(CSVRecord record) {
+        try {
+            NetflowData.NetflowDataBuilder builder = NetflowData.builder();
+            
+            // 解析流量统计字段
+            builder.IN_BYTES(parseLong(record, "IN_BYTES"));
+            builder.IN_PKTS(parseInteger(record, "IN_PKTS"));
+            builder.OUT_BYTES(parseLong(record, "OUT_BYTES"));
+            builder.OUT_PKTS(parseInteger(record, "OUT_PKTS"));
+            
+            // 解析IP和端口字段
+            builder.IP_SRC_ADDR(parseString(record, "IP_SRC_ADDR"));
+            builder.IP_DST_ADDR(parseString(record, "IP_DST_ADDR"));
+            builder.L4_SRC_PORT(parseInteger(record, "L4_SRC_PORT"));
+            builder.L4_DST_PORT(parseInteger(record, "L4_DST_PORT"));
+            
+            // 解析协议字段
+            builder.PROTOCOL(parseProtocol(record, "PROTOCOL"));
+            
+            // 解析服务类型和标志字段
+            builder.TOS(parseInteger(record, "TOS"));
+            builder.DST_TOS(parseInteger(record, "DST_TOS"));
+            builder.TCP_FLAGS(parseInteger(record, "TCP_FLAGS"));
+            
+            // 解析时间字段
+            builder.start_time(parseDateTime(record, "start_time"));
+            builder.end_time(parseDateTime(record, "end_time"));
+            
+            // 解析地理位置字段
+            builder.src_region(parseString(record, "src_region"));
+            builder.dst_region(parseString(record, "dst_region"));
+            builder.src_group(parseInteger(record, "src_group"));
+            builder.dst_group(parseInteger(record, "dst_group"));
+            builder.area(parseString(record, "area"));
+            
+            // 解析采样和用户字段
+            builder.FLOW_SAMPLER_ID(parseString(record, "FLOW_SAMPLER_ID"));
+            builder.user_scope(parseInteger(record, "user_scope"));
+            
+            return builder.build();
+            
         } catch (Exception e) {
-            log.error("解析CSV记录失败: {}", e.getMessage());
+            log.error("解析记录失败: {}", e.getMessage());
             return null;
         }
     }
     
     /**
-     * 获取字符串值（支持多个可能的列名）
+     * 解析字符串字段
      */
-    private String getStringValue(CSVRecord record, String... possibleNames) {
-        for (String name : possibleNames) {
+    private String parseString(CSVRecord record, String fieldName) {
+        try {
+            String value = record.get(fieldName);
+            return (value != null && !value.trim().isEmpty()) ? value.trim() : null;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+    
+    /**
+     * 解析整数字段
+     */
+    private Integer parseInteger(CSVRecord record, String fieldName) {
+        try {
+            String value = record.get(fieldName);
+            return (value != null && !value.trim().isEmpty()) ? Integer.parseInt(value.trim()) : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+    
+    /**
+     * 解析长整数字段
+     */
+    private Long parseLong(CSVRecord record, String fieldName) {
+        try {
+            String value = record.get(fieldName);
+            return (value != null && !value.trim().isEmpty()) ? Long.parseLong(value.trim()) : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+    
+    /**
+     * 解析协议字段
+     */
+    private Integer parseProtocol(CSVRecord record, String fieldName) {
+        try {
+            String value = record.get(fieldName);
+            if (value == null || value.trim().isEmpty()) return 6;
+            
+            value = value.trim().toUpperCase();
             try {
-                if (record.isMapped(name)) {
-                    String value = record.get(name);
-                    if (value != null && !value.trim().isEmpty()) {
-                        return value.trim();
-                    }
+                return Integer.parseInt(value);
+            } catch (NumberFormatException e) {
+                switch (value) {
+                    case "ICMP": return 1;
+                    case "TCP": return 6;
+                    case "UDP": return 17;
+                    default: return 6;
                 }
-            } catch (Exception e) {
-                // 继续尝试下一个名称
             }
+        } catch (Exception e) {
+            return 6;
         }
-        return null;
     }
     
     /**
-     * 验证IP地址格式
+     * 解析日期时间字段
      */
-    private boolean isValidIp(String ip) {
-        return IP_PATTERN.matcher(ip).matches();
-    }
-    
-    /**
-     * 解析端口号
-     */
-    private Integer parsePort(String portStr) {
+    private LocalDateTime parseDateTime(CSVRecord record, String fieldName) {
         try {
-            int port = Integer.parseInt(portStr);
-            return (port >= 0 && port <= 65535) ? port : null;
-        } catch (NumberFormatException e) {
+            String value = record.get(fieldName);
+            if (value == null || value.trim().isEmpty()) return null;
+            // 时间格式 yyyy/MM/dd HH:mm:ss
+            return LocalDateTime.parse(value.trim(),DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss"));
+        } catch (Exception e) {
             return null;
-        }
-    }
-    
-    /**
-     * 解析时间
-     */
-    private LocalDateTime parseDateTime(String timeStr) {
-        for (DateTimeFormatter formatter : DATE_FORMATTERS) {
-            try {
-                return LocalDateTime.parse(timeStr, formatter);
-            } catch (DateTimeParseException e) {
-                // 继续尝试下一个格式
-            }
-        }
-        
-        // 尝试解析Unix时间戳
-        try {
-            long timestamp = Long.parseLong(timeStr);
-            return LocalDateTime.ofEpochSecond(timestamp, 0, java.time.ZoneOffset.UTC);
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
-    
-    /**
-     * 解析长整型
-     */
-    private Long parseLong(String str, Long defaultValue) {
-        if (str == null) return defaultValue;
-        try {
-            return Long.parseLong(str);
-        } catch (NumberFormatException e) {
-            return defaultValue;
-        }
-    }
-    
-    /**
-     * 解析整型
-     */
-    private Integer parseInt(String str, Integer defaultValue) {
-        if (str == null) return defaultValue;
-        try {
-            return Integer.parseInt(str);
-        } catch (NumberFormatException e) {
-            return defaultValue;
         }
     }
 }

@@ -9,9 +9,7 @@ import java.time.LocalDateTime;
 
 /**
  * Netflow数据实体类
- * 包含五元组数据：源IP、目的IP、源端口、目的端口、开始时间
- * 
- * @author Netflow Team
+ * 直接对应数据库表字段，字段名与CSV完全一致
  */
 @Data
 @Builder
@@ -19,83 +17,44 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 public class NetflowData {
     
-    /**
-     * 主键ID
-     */
+    // 主键
     private String id;
     
-    /**
-     * 源IP地址
-     */
-    private String sourceIp;
+    // 原始Netflow字段 - 与CSV字段名完全对应
+    private Long IN_BYTES;
+    private Integer IN_PKTS;
+    private Long OUT_BYTES;
+    private Integer OUT_PKTS;
+    private String IP_SRC_ADDR;
+    private String IP_DST_ADDR;
+    private Integer PROTOCOL;
+    private Integer L4_SRC_PORT;
+    private Integer L4_DST_PORT;
+    private Integer TOS;
+    private Integer DST_TOS;
+    private Integer TCP_FLAGS;
+    private LocalDateTime start_time;
+    private LocalDateTime end_time;
+    private String src_region;
+    private String dst_region;
+    private Integer src_group;
+    private Integer dst_group;
+    private String area;
+    private String FLOW_SAMPLER_ID;
+    private Integer user_scope;
     
-    /**
-     * 目的IP地址
-     */
-    private String destIp;
+    // 系统字段
+    private LocalDateTime created_at;
     
-    /**
-     * 源端口
-     */
-    private Integer sourcePort;
-    
-    /**
-     * 目的端口
-     */
-    private Integer destPort;
-    
-    /**
-     * 开始时间
-     */
-    private LocalDateTime startTime;
-    
-    /**
-     * 协议类型（TCP/UDP等）
-     */
-    private String protocol;
-    
-    /**
-     * 传输字节数
-     */
-    private Long bytesSent;
-    
-    /**
-     * 传输包数
-     */
-    private Integer packetsSent;
-    
-    /**
-     * 连接持续时间（秒）
-     */
-    private Integer duration;
-    
-    /**
-     * 是否进行了源目的纠正（0-未纠正，1-已纠正）
-     */
-    private Integer isCorrected;
-    
-    /**
-     * 原始源IP（纠正前）
-     */
-    private String originalSourceIp;
-    
-    /**
-     * 原始目的IP（纠正前）
-     */
-    private String originalDestIp;
-    
-    /**
-     * 原始源端口（纠正前）
-     */
-    private Integer originalSourcePort;
-    
-    /**
-     * 原始目的端口（纠正前）
-     */
-    private Integer originalDestPort;
-    
-    /**
-     * 创建时间
-     */
-    private LocalDateTime createdAt;
+    // 数据纠正字段
+    // 0 未纠正, 1 已纠正
+    private Integer is_corrected;
+    // 原始源IP
+    private String original_src_ip;
+    // 原始目的IP
+    private String original_dst_ip;
+    // 原始源端口
+    private Integer original_src_port;
+    // 原始目的端口
+    private Integer original_dst_port;
 }
