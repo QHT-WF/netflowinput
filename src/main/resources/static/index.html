@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Netflow 数据分析系统</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #333;
+            min-height: 100vh;
+        }
+        
+        .header {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            padding: 1rem 0;
+            box-shadow: 0 2px 20px rgba(0,0,0,0.1);
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 2rem;
+        }
+        
+        h1 {
+            color: white;
+            text-align: center;
+            font-size: 2.5rem;
+            font-weight: 300;
+            margin-bottom: 0.5rem;
+        }
+        
+        .subtitle {
+            text-align: center;
+            color: rgba(255, 255, 255, 0.8);
+            font-size: 1.1rem;
+            margin-bottom: 2rem;
+        }
+        
+        .main-content {
+            padding: 2rem 0;
+        }
+        
+        .section {
+            background: white;
+            border-radius: 15px;
+            padding: 2rem;
+            margin-bottom: 2rem;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            transition: transform 0.3s ease;
+        }
+        
+        .section:hover {
+            transform: translateY(-5px);
+        }
+        
+        .section-title {
+            font-size: 1.5rem;
+            margin-bottom: 1rem;
+            color: #667eea;
+            border-bottom: 2px solid #f0f0f0;
+            padding-bottom: 0.5rem;
+        }
+        
+        .upload-area {
+            border: 2px dashed #667eea;
+            border-radius: 10px;
+            padding: 2rem;
+            text-align: center;
+            background: #f8f9ff;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+        
+        .upload-area:hover {
+            border-color: #764ba2;
+            background: #f0f2ff;
+        }
+        
+        .upload-area.dragover {
+            border-color: #764ba2;
+            background: #e8ebff;
+        }
+        
+        .file-input {
+            display: none;
+        }
+        
+        .upload-icon {
+            font-size: 3rem;
+            color: #667eea;
+            margin-bottom: 1rem;
+        }
+        
+        .btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 25px;
+            cursor: pointer;
+            font-size: 1rem;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
+        }
+        
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
+        }
+        
+        .btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        .progress-bar {
+            width: 100%;
+            height: 4px;
+            background: #f0f0f0;
+            border-radius: 2px;
+            margin-top: 1rem;
+            display: none;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #667eea, #764ba2);
+            border-radius: 2px;
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+        
+        .results-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 1rem;
+            margin-top: 1rem;
+        }
+        
+        .result-card {
+            background: #f8f9ff;
+            border-radius: 10px;
+            padding: 1rem;
+            border-left: 4px solid #667eea;
+        }
+        
+        .result-title {
+            font-weight: 600;
+            color: #667eea;
+            margin-bottom: 0.5rem;
+        }
+        
+        .result-list {
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        
+        .result-item {
+            padding: 0.5rem;
+            margin: 0.25rem 0;
+            background: white;
+            border-radius: 5px;
+            font-family: monospace;
+            font-size: 0.9rem;
+        }
+        
+        .loading {
+            display: none;
+            text-align: center;
+            color: #667eea;
+            margin: 1rem 0;
+        }
+        
+        .spinner {
+            width: 20px;
+            height: 20px;
+            border: 2px solid #f3f3f3;
+            border-top: 2px solid #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            display: inline-block;
+            margin-right: 0.5rem;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            margin-top: 1rem;
+        }
+        
+        .stat-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 1rem;
+            border-radius: 10px;
+            text-align: center;
+        }
+        
+        .stat-number {
+            font-size: 2rem;
+            font-weight: bold;
+            margin-bottom: 0.5rem;
+        }
+        
+        .stat-label {
+            font-size: 0.9rem;
+            opacity: 0.9;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="container">
+            <h1>Netflow 数据分析系统</h1>
+            <p class="subtitle">网络流量数据导入与安全威胁检测平台</p>
+            <div style="text-align: center; margin-top: 1rem;">
+                <a href="/api-docs.html" style="color: rgba(255,255,255,0.9); text-decoration: none; padding: 0.5rem 1rem; border: 1px solid rgba(255,255,255,0.3); border-radius: 15px; transition: all 0.3s ease;" 
+                   onmouseover="this.style.background='rgba(255,255,255,0.1)'" 
+                   onmouseout="this.style.background='transparent'">
+                    📚 API文档
+                </a>
+            </div>
+        </div>
+    </div>
+    
+    <div class="container main-content">
+        <!-- 文件上传区域 -->
+        <div class="section">
+            <h2 class="section-title">📂 CSV文件上传</h2>
+            <div class="upload-area" id="uploadArea">
+                <div class="upload-icon">📁</div>
+                <p>点击选择文件或拖拽CSV文件到此处</p>
+                <p style="color: #999; font-size: 0.9rem; margin-top: 0.5rem;">支持标准Netflow格式的CSV文件</p>
+                <input type="file" id="fileInput" class="file-input" accept=".csv">
+                <button class="btn" onclick="document.getElementById('fileInput').click()" style="margin-top: 1rem;">
+                    选择文件
+                </button>
+            </div>
+            <div class="progress-bar" id="progressBar">
+                <div class="progress-fill" id="progressFill"></div>
+            </div>
+            <div id="uploadResult" style="margin-top: 1rem;"></div>
+        </div>
+        
+        <!-- 系统统计 -->
+        <div class="section">
+            <h2 class="section-title">📊 系统统计</h2>
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-number" id="totalRecords">-</div>
+                    <div class="stat-label">总记录数</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-number" id="scanIpsCount">-</div>
+                    <div class="stat-label">扫描IP数量</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-number" id="bruteForceIpsCount">-</div>
+                    <div class="stat-label">暴力破解IP数量</div>
+                </div>
+            </div>
+            <button class="btn" onclick="loadStats()" style="margin-top: 1rem;">🔄 刷新统计</button>
+        </div>
+        
+        <!-- 安全威胁检测 -->
+        <div class="section">
+            <h2 class="section-title">🛡️ 安全威胁检测</h2>
+            <div style="margin-bottom: 1rem;">
+                <button class="btn" onclick="loadRecentScanIPs()" style="margin-right: 1rem;">🔍 检测扫描行为</button>
+                <button class="btn" onclick="loadRecentBruteForceIPs()" style="margin-right: 1rem;">🚨 检测暴力破解</button>
+                <button class="btn" onclick="loadBruteForceTargets()">📋 暴力破解详情</button>
+            </div>
+            
+            <div class="loading" id="threatLoading">
+                <div class="spinner"></div>
+                正在分析威胁数据...
+            </div>
+            
+            <div class="results-grid" id="threatResults">
+                <!-- 动态生成内容 -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 后端服务器配置
+        const API_BASE_URL = 'http://localhost:8080';
+        
+        // 文件上传功能
+        const uploadArea = document.getElementById('uploadArea');
+        const fileInput = document.getElementById('fileInput');
+        const progressBar = document.getElementById('progressBar');
+        const progressFill = document.getElementById('progressFill');
+        const uploadResult = document.getElementById('uploadResult');
+
+        // 拖拽上传
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('dragover');
+        });
+
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.classList.remove('dragover');
+        });
+
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('dragover');
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                handleFileUpload(files[0]);
+            }
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleFileUpload(e.target.files[0]);
+            }
+        });
+
+        function handleFileUpload(file) {
+            if (!file.name.toLowerCase().endsWith('.csv')) {
+                showResult('❌ 请选择CSV格式文件', 'error');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            progressBar.style.display = 'block';
+            progressFill.style.width = '0%';
+
+            const xhr = new XMLHttpRequest();
+            
+            xhr.upload.addEventListener('progress', (e) => {
+                if (e.lengthComputable) {
+                    const percentComplete = (e.loaded / e.total) * 100;
+                    progressFill.style.width = percentComplete + '%';
+                }
+            });
+
+            xhr.addEventListener('load', () => {
+                progressBar.style.display = 'none';
+                if (xhr.status === 200) {
+                    const response = JSON.parse(xhr.responseText);
+                    if (response.success) {
+                        showResult('✅ ' + response.message, 'success');
+                        loadStats(); // 刷新统计
+                    } else {
+                        showResult('❌ ' + response.message, 'error');
+                    }
+                } else {
+                    showResult('❌ 上传失败，请重试', 'error');
+                }
+            });
+
+            xhr.addEventListener('error', () => {
+                progressBar.style.display = 'none';
+                showResult('❌ 网络错误，请重试', 'error');
+            });
+
+            xhr.open('POST', API_BASE_URL + '/api/netflow/upload');
+            xhr.send(formData);
+        }
+
+        function showResult(message, type) {
+            uploadResult.innerHTML = `
+                <div style="padding: 1rem; border-radius: 5px; background: ${type === 'success' ? '#d4edda' : '#f8d7da'}; 
+                     color: ${type === 'success' ? '#155724' : '#721c24'}; border: 1px solid ${type === 'success' ? '#c3e6cb' : '#f5c6cb'};">
+                    ${message}
+                </div>
+            `;
+        }
+
+        // 加载统计数据
+        function loadStats() {
+            Promise.all([
+                fetch(API_BASE_URL + '/api/netflow/stats').then(r => r.json()),
+                fetch(API_BASE_URL + '/api/netflow/scan-ips').then(r => r.json()),
+                fetch(API_BASE_URL + '/api/netflow/brute-force-ips').then(r => r.json())
+            ]).then(([stats, scanIps, bruteForceIps]) => {
+                document.getElementById('totalRecords').textContent = stats.success ? stats.message : '0';
+                document.getElementById('scanIpsCount').textContent = scanIps.success ? scanIps.message.length : '0';
+                document.getElementById('bruteForceIpsCount').textContent = bruteForceIps.success ? bruteForceIps.message.length : '0';
+            }).catch(err => {
+                console.error('加载统计数据失败:', err);
+            });
+        }
+
+        // 加载最近扫描IP
+        function loadRecentScanIPs() {
+            showThreatLoading(true);
+            fetch(API_BASE_URL + '/api/netflow/scan-ips')
+                .then(response => response.json())
+                .then(data => {
+                    showThreatLoading(false);
+                    if (data.success) {
+                        displayThreatResults('🔍 扫描行为IP', data.message);
+                    } else {
+                        displayThreatResults('🔍 扫描行为IP', [], data.message);
+                    }
+                })
+                .catch(err => {
+                    showThreatLoading(false);
+                    displayThreatResults('🔍 扫描行为IP', [], '查询失败: ' + err.message);
+                });
+        }
+
+        // 加载最近暴力破解IP
+        function loadRecentBruteForceIPs() {
+            showThreatLoading(true);
+            fetch(API_BASE_URL + '/api/netflow/brute-force-ips')
+                .then(response => response.json())
+                .then(data => {
+                    showThreatLoading(false);
+                    if (data.success) {
+                        displayThreatResults('🚨 暴力破解IP', data.message);
+                    } else {
+                        displayThreatResults('🚨 暴力破解IP', [], data.message);
+                    }
+                })
+                .catch(err => {
+                    showThreatLoading(false);
+                    displayThreatResults('🚨 暴力破解IP', [], '查询失败: ' + err.message);
+                });
+        }
+
+        // 加载暴力破解目标详情
+        function loadBruteForceTargets() {
+            showThreatLoading(true);
+            fetch(API_BASE_URL + '/api/netflow/brute-force-targets')
+                .then(response => response.json())
+                .then(data => {
+                    showThreatLoading(false);
+                    if (data.success) {
+                        displayBruteForceTargetDetails('📋 暴力破解攻击详情', data.message);
+                    } else {
+                        displayThreatResults('📋 暴力破解攻击详情', [], data.message);
+                    }
+                })
+                .catch(err => {
+                    showThreatLoading(false);
+                    displayThreatResults('📋 暴力破解攻击详情', [], '查询失败: ' + err.message);
+                });
+        }
+
+        function displayBruteForceTargetDetails(title, targets, error = null) {
+            const resultsContainer = document.getElementById('threatResults');
+            const resultCard = document.createElement('div');
+            resultCard.className = 'result-card';
+            
+            let content = `<div class="result-title">${title}</div>`;
+            
+            if (error) {
+                content += `<div style="color: #dc3545;">${error}</div>`;
+            } else if (targets && targets.length > 0) {
+                content += `
+                    <div class="result-list">
+                        ${targets.map(target => `
+                            <div class="result-item">
+                                <strong>${target.source_ip}</strong> → 
+                                <span style="color: #dc3545;">${target.target_ip}:${target.target_port}</span>
+                                <br>
+                                <small style="color: #666;">
+                                    尝试次数: ${target.attempt_count} | 
+                                    时间范围: ${new Date(target.first_attempt).toLocaleString()} - ${new Date(target.last_attempt).toLocaleString()}
+                                </small>
+                            </div>
+                        `).join('')}
+                    </div>
+                    <div style="margin-top: 0.5rem; color: #666; font-size: 0.9rem;">
+                        共发现 ${targets.length} 条攻击记录
+                    </div>
+                `;
+            } else {
+                content += '<div style="color: #28a745;">✅ 未发现暴力破解攻击</div>';
+            }
+            
+            resultCard.innerHTML = content;
+            resultsContainer.appendChild(resultCard);
+        }
+
+        function displayThreatResults(title, ips, error = null) {
+            const resultsContainer = document.getElementById('threatResults');
+            const resultCard = document.createElement('div');
+            resultCard.className = 'result-card';
+            
+            let content = `<div class="result-title">${title}</div>`;
+            
+            if (error) {
+                content += `<div style="color: #dc3545;">${error}</div>`;
+            } else if (ips && ips.length > 0) {
+                content += `
+                    <div class="result-list">
+                        ${ips.map(ip => `<div class="result-item">${ip}</div>`).join('')}
+                    </div>
+                    <div style="margin-top: 0.5rem; color: #666; font-size: 0.9rem;">
+                        共发现 ${ips.length} 个威胁IP
+                    </div>
+                `;
+            } else {
+                content += '<div style="color: #28a745;">✅ 未发现威胁</div>';
+            }
+            
+            resultCard.innerHTML = content;
+            resultsContainer.appendChild(resultCard);
+        }
+
+        function showThreatLoading(show) {
+            document.getElementById('threatLoading').style.display = show ? 'block' : 'none';
+        }
+
+        // 页面加载时自动加载统计数据
+        document.addEventListener('DOMContentLoaded', () => {
+            loadStats();
+        });
+    </script>
+</body>
+</html>
